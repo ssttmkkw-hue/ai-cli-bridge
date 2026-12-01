@@ -143,7 +143,9 @@ function publicUser(u) {
   return { id: u.id, username: u.username, role: u.role, disabled: !!u.disabled, perms: u.perms, createdAt: u.createdAt, env: u.env || null };
 }
 const allow = (list, v) => !list || list.includes('*') || list.includes(v);
+// 管理员不受权限级别限制（个人账号上限、目录上限都不管）
 function levelAllowed(user, level) {
+  if (user.role === 'admin') return LEVELS.includes(level);
   return LEVELS.indexOf(level) >= 0 && LEVELS.indexOf(level) <= LEVELS.indexOf(user.perms.maxLevel || 'read');
 }
 function tasksToday(userId) {
@@ -399,6 +401,7 @@ function pickTasksFor(agent, free) {
       id: t.id, convId: t.convId, username: userName(t.userId), cli: t.cli, prompt: t.prompt, workspace: t.workspace, level: t.level,
       model: t.model || null, resumeSessionId: t.resumeSessionId,
       ownerKey: recoveryOwner(owner), revision: t.revision, recovered: !!conv.recovered, title: conv.title,
+      admin: owner.role === 'admin', // 管理员的任务在 Mac 上不套文件夹限制
       inputs: (t.inputs || []).map(f => ({ id: f.id, name: f.name, mime: f.mime, size: f.size })),
     });
     pushTask(t);
@@ -1009,7 +1012,7 @@ async function recoverConversation(user, id, choice, selectedAgent) {
   if (!r || !/^c_[0-9a-f]{12}$/.test(r.id) || (r.id !== id && r.sessionId !== id)) fail(502, 'Mac 返回的会话不匹配');
   const ws = agents.get(agent)?.workspaces.find(w => w.name === r.workspace);
   if (!ws || !LEVELS.includes(r.level)) fail(409, '原工作目录或权限已变化');
-  const level = LEVELS[Math.min(...[r.level, ws.maxLevel || 'read', user.perms.maxLevel].map(l => LEVELS.indexOf(l)))];
+  const level = user.role === 'admin' ? r.level : LEVELS[Math.min(...[r.level, ws.maxLevel || 'read', user.perms.maxLevel].map(l => LEVELS.indexOf(l)))];
   const c = { id: r.id, userId: user.id, title: r.title || '找回的旧对话', agent, level, cli: r.cli,
     model: r.model || null, workspace: r.workspace, sessionId: r.sessionId, revision: r.revision || 0,
     indexAgent: true, recovered: true, createdAt: Date.now(), updatedAt: Date.now() };
@@ -1134,7 +1137,7 @@ function checkRunPerms(user, b) {
   if (!allow(user.perms.workspaces, b.workspace)) fail(403, '无权使用这个工作目录');
   if (!levelAllowed(user, b.level)) fail(403, `权限级别超出（你最高：${user.perms.maxLevel}）`);
   const ws = a.workspaces.find(w => w.name === b.workspace);
-  if (ws.maxLevel && LEVELS.indexOf(b.level) > LEVELS.indexOf(ws.maxLevel)) fail(403, `这个目录最高只允许 ${ws.maxLevel}`);
+  if (user.role !== 'admin' && ws.maxLevel && LEVELS.indexOf(b.level) > LEVELS.indexOf(ws.maxLevel)) fail(403, `这个目录最高只允许 ${ws.maxLevel}`);
 }
 
 const server = http.createServer((req, res) => {

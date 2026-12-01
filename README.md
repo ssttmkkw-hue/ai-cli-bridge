@@ -60,7 +60,7 @@ npm run local        # 等同于 node scripts/start-local.js 5227
    - `name`：设备名，例如 `mac-air`
    - `workspaces`：**允许 AI 碰的目录**，每个目录可以限制最高权限（`read` / `edit` / `full`）；加 `"isolate": true` 后每个对话在 `<目录>/<用户名>/<对话id>/` 里运行，同一目录的多个对话可以同时跑
    - `maxConcurrent`：这台设备最多同时跑几个任务（默认 3）
-   - `confine`：文件夹限制，macOS 上默认开启；设成 `false` 关闭。CLI 装在不常见的位置、启动报 `EPERM` 时，把它的安装目录加进 `confineExtraRead`（数组）
+   - `confine`：文件夹限制（只管普通用户），macOS 上默认开启；设成 `false` 关闭。`adminUnconfined`：默认 `true`，管理员不受限制；设成 `false` 管理员也受限。CLI 装在不常见的位置、启动报 `EPERM` 时，把它的安装目录加进 `confineExtraRead`（数组）
    - `token`：中继和 agent 在同一台 Mac 上时保持原样即可，会自动读取
 5. 再运行一次 `bash mac/install-mac.sh both`，中继和 agent 都会开机自启，日志在 `logs/`。
 6. 防止睡眠掉线：`sudo pmset -c sleep 0 disablesleep 1`（插电时不睡）。合盖也要跑的话，建议外接电源并在「电池」设置里关掉自动睡眠。
@@ -127,11 +127,15 @@ Mac 上只跑 agent：`bash mac/install-mac.sh agent`，`agent.config.json` 里 
 
 **设备层面**（Mac 上的 `agent.config.json`，网页改不了）：
 - 只有配置里列出的 `workspaces` 能被使用，网页只传目录**名字**，不能传任意路径
-- 每个目录的 `maxLevel` 是硬上限，即使管理员也越不过去
+- 每个目录的 `maxLevel` 是普通用户的硬上限；**管理员不受限制**（见下面「文件夹限制」）
 
 网页上新建对话时不再选目录和权限：自动用设备上开了 `isolate` 的目录，权限给到这个用户能用的最高一级；实际能碰到什么，由下面的文件夹限制兜住。
 
-**文件夹限制**（macOS，默认开启）：Claude Code 自己的权限设置拦不住读取（Read 工具能读本机任何文件），所以**所有级别**（包括「完全放开」）的 CLI 都用系统自带的 `sandbox-exec` 启动，由内核拒绝越界读写：
+**文件夹限制**（macOS，默认开启，**只管普通用户**）：Claude Code 自己的权限设置拦不住读取（Read 工具能读本机任何文件），所以普通用户**所有级别**（包括「完全放开」）的 CLI 都用系统自带的 `sandbox-exec` 启动，由内核拒绝越界读写。
+
+**管理员的任务不套这层限制**：不用沙盒、不检查目录的 `maxLevel`、Codex 也不降级，等于在本机终端里直接跑（工作目录仍是 `<目录>/admin/<对话id>/`，只是起点，不是边界）。代价是：中继（Render）被攻破、或者有人拿到管理员密码，就能借管理员对话碰到整台 Mac。想恢复成管理员也受限，在 `agent.config.json` 里加 `"adminUnconfined": false`。
+
+普通用户受限时：
 - 只能读写**这个用户自己的文件夹**：开了 `isolate` 的目录是 `<目录>/<用户名>/`（他所有对话都在里面），否则是目录本身
 - 读不到：其他用户的文件夹、其他工作目录、本项目目录（含 `data/` 里的密码哈希和 agent token）、家目录下的其他文件、其他对话在 `~/.claude/projects/` 里的会话记录
 - 防止借别的程序绕出沙盒：禁止执行 `open`、`osascript`、`launchctl`、`crontab`、`at`、`shortcuts`、`automator`、`defaults`，禁止发送 AppleEvents、写偏好设置、连接 LaunchServices

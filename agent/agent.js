@@ -765,7 +765,9 @@ async function startTask(t) {
   try {
     if (!ws) throw new Error('工作目录不存在：' + t.workspace);
     const lv = ['read', 'edit', 'full'];
-    if (lv.indexOf(t.level) > lv.indexOf(ws.maxLevel)) throw new Error('该目录不允许此权限级别');
+    // 管理员的任务：不检查目录权限上限、不套沙盒、Codex 也不降级（配置 adminUnconfined: false 可以关掉这个特例）
+    const free = !!t.admin && cfg.adminUnconfined !== false;
+    if (!free && lv.indexOf(t.level) > lv.indexOf(ws.maxLevel)) throw new Error('该目录不允许此权限级别');
     ews = { ...ws, path: taskDir(ws, t) };
     if (t.recovered && t.resumeSessionId) {
       const dir = originalDirectory(ws, t.username, t.convId);
@@ -781,12 +783,13 @@ async function startTask(t) {
     }
     prompt = await prepareInputs(t, ews, emit);
     // Codex 不能套我们的沙盒：开启限制时把「完全放开」降成它自带的 workspace-write 沙盒（只能改对话文件夹）
-    if (CONFINE && t.cli === 'codex' && t.level === 'full') {
+    if (CONFINE && !free && t.cli === 'codex' && t.level === 'full') {
       t.level = 'edit';
       emit({ events: [{ k: 'info', d: 'Codex 改用它自带的沙盒：只能修改这个对话文件夹里的文件' }] });
     }
     cmd = buildCommand(t);
-    if (CONFINE && CONFINE_CLIS.has(t.cli)) {
+    if (CONFINE && free) emit({ events: [{ k: 'info', dev: true, d: '管理员：不限制文件访问' }] });
+    else if (CONFINE && CONFINE_CLIS.has(t.cli)) {
       const root = ws.isolate ? path.dirname(ews.path) : ws.path;
       cmd = { bin: '/usr/bin/sandbox-exec', args: ['-p', sandboxProfile(root, ews.path, t.cli), cmd.bin, ...cmd.args] };
       // dev: true 的提示只在「任务」详情里显示，聊天里不显示

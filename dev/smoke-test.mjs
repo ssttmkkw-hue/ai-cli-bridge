@@ -183,23 +183,33 @@ ok((await fetch(B + '/api/files/' + html.id)).status === 401, '未登录拿不�
   } else console.log('- 跳过共用目录排队测试：没有名为', SHARED, '的共用目录（可用 WORKSPACE2 指定）');
 }
 
-// 3c. 文件夹限制（macOS）：所有级别都只能访问自己的文件夹
+// 3c. 文件夹限制（macOS）：普通用户所有级别都只能访问自己的文件夹；管理员不受限制
 if (agent.confine && agent.workspaces?.find(w => w.name === WS)?.isolate) {
   const outside = path.join(ROOT, 'README.md'); // 项目目录，不在任何用户的文件夹里
-  const probe = async (level, prompt) => {
-    const c = (await A('POST', '/api/convs', { agent: AGENT, cli: 'mock', workspace: WS, level, title: '文件夹限制' })).j.conv;
-    const r = await waitTask(A, (await A('POST', `/api/convs/${c.id}/send`, { prompt })).j.task.id);
-    await A('DELETE', '/api/convs/' + c.id);
+  const cname = 'confine' + Date.now().toString(36);
+  const cu = (await A('POST', '/api/users', { username: cname, password: 'smoke123', perms: { clis: ['mock'], agents: ['*'], workspaces: [WS], maxLevel: 'full', dailyLimit: 0 } })).j.user;
+  const C = client(await login(cname, 'smoke123'));
+  const probe = async (api, level, prompt) => {
+    const c = (await api('POST', '/api/convs', { agent: AGENT, cli: 'mock', workspace: WS, level, title: '文件夹限制' })).j.conv;
+    const r = await waitTask(api, (await api('POST', `/api/convs/${c.id}/send`, { prompt })).j.task.id);
+    await api('DELETE', '/api/convs/' + c.id);
     return { text: (r?.events || []).filter(e => e.k === 'text').map(e => e.d).join(''), info: (r?.events || []).filter(e => e.k === 'info').map(e => e.d).join(' ') };
   };
-  const e = await probe('edit', `读取:${outside} 写入:../../escape-${Date.now()}.txt 写入:../mine.txt 写入:./own.txt 读取:./own.txt`);
-  ok(/文件访问限制在/.test(e.info), '可改文件级别启用了文件夹限制', e.info.match(/文件访问限制在：\S+/)?.[0]);
-  ok(e.text.includes(`读取 ${outside}：失败 EPERM`) && /写入 \.\.\/\.\.\/escape-\d+\.txt：失败 EPERM/.test(e.text), '读写自己文件夹以外的文件被系统拒绝');
-  ok(e.text.includes('写入 ../mine.txt：成功') && e.text.includes('写入 ./own.txt：成功') && e.text.includes('读取 ./own.txt：成功'), '自己的文件夹（含同用户的其他对话）可以正常读写');
-  const esc = ['/usr/bin/open', '/usr/bin/osascript', '/bin/launchctl'];
-  const f = await probe('full', `读取:${outside} 写入:./full.txt ${esc.map(p => '执行:' + p).join(' ')} 执行:/bin/ls`);
-  ok(f.text.includes(`读取 ${outside}：失败 EPERM`) && f.text.includes('写入 ./full.txt：成功') && /文件访问限制在/.test(f.info), '完全放开级别也只能访问自己的文件夹');
-  ok(esc.every(p => f.text.includes(`执行 ${p}：失败`)) && f.text.includes('执行 /bin/ls：成功'), '沙盒里不能用 open / osascript / launchctl 绕出去，普通命令照常');
+  try {
+    const e = await probe(C, 'edit', `读取:${outside} 写入:../../escape-${Date.now()}.txt 写入:../mine.txt 写入:./own.txt 读取:./own.txt`);
+    ok(/文件访问限制在/.test(e.info), '普通用户：可改文件级别启用了文件夹限制', e.info.match(/文件访问限制在：\S+/)?.[0]);
+    ok(e.text.includes(`读取 ${outside}：失败 EPERM`) && /写入 \.\.\/\.\.\/escape-\d+\.txt：失败 EPERM/.test(e.text), '普通用户：读写自己文件夹以外的文件被系统拒绝');
+    ok(e.text.includes('写入 ../mine.txt：成功') && e.text.includes('写入 ./own.txt：成功') && e.text.includes('读取 ./own.txt：成功'), '普通用户：自己的文件夹（含同用户的其他对话）可以正常读写');
+    const esc = ['/usr/bin/open', '/usr/bin/osascript', '/bin/launchctl'];
+    const f = await probe(C, 'full', `读取:${outside} 写入:./full.txt ${esc.map(p => '执行:' + p).join(' ')} 执行:/bin/ls`);
+    ok(f.text.includes(`读取 ${outside}：失败 EPERM`) && f.text.includes('写入 ./full.txt：成功') && /文件访问限制在/.test(f.info), '普通用户：完全放开级别也只能访问自己的文件夹');
+    ok(esc.every(p => f.text.includes(`执行 ${p}：失败`)) && f.text.includes('执行 /bin/ls：成功'), '普通用户：沙盒里不能用 open / osascript / launchctl 绕出去，普通命令照常');
+  } finally {
+    if (cu?.id) await A('DELETE', '/api/users/' + cu.id);
+  }
+  const a = await probe(A, 'full', `读取:${outside} 执行:/usr/bin/osascript 写入:./admin.txt`);
+  ok(a.text.includes(`读取 ${outside}：成功`) && a.text.includes('执行 /usr/bin/osascript：成功') && a.text.includes('写入 ./admin.txt：成功')
+    && !/文件访问限制在/.test(a.info) && /管理员：不限制文件访问/.test(a.info), '管理员：不套文件夹限制，能访问本机其他文件', a.text.split('\n').filter(l => /读取|执行|写入/.test(l)).join(' | '));
 } else console.log('- 跳过文件夹限制测试：', agent.confine ? `${WS} 没开 isolate` : '这台设备没开文件夹限制（只支持 macOS）');
 
 // 3d. 订阅额度：网页让 Mac 跑一次 `claude -p /usage`（不调用模型、不花额度），解析出 5 小时 / 本周 / 恢复时间

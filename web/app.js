@@ -702,7 +702,7 @@ function convMenu() {
 const LVORDER = ['read', 'edit', 'full'];
 function allowedLevels(agent, wsName) {
   const ws = agent?.workspaces.find(w => w.name === wsName);
-  const max = Math.min(LVORDER.indexOf(S.me.perms.maxLevel), LVORDER.indexOf(ws?.maxLevel || 'full'));
+  const max = isAdmin() ? LVORDER.length - 1 : Math.min(LVORDER.indexOf(S.me.perms.maxLevel), LVORDER.indexOf(ws?.maxLevel || 'full'));
   return LVORDER.map((k, i) => ({ k, ok: i <= max }));
 }
 
