@@ -73,9 +73,12 @@ document.addEventListener('click', e => {
   navigator.clipboard?.writeText(b.nextElementSibling.textContent).then(() => { b.textContent = '已复制'; setTimeout(() => (b.textContent = '复制'), 1200); });
 });
 
-const CLAUDE_MODELS = [['claude-opus-5-5', 'Opus 5.5'], ['claude-sonnet-5-5', 'Sonnet 5.5'], ['claude-haiku-5-5', 'Haiku 5.5']];
+// 常用的直接点选；其他的放进「其他模型」下拉框（Mac 上 agent 配置 clis.claude.models 里写的也会加进去）
+const CLAUDE_MODELS = [['claude-opus-5-5', 'Opus 5.5'], ['claude-sonnet-5-5', 'Sonnet 5.5'], ['claude-haiku-5-5', 'Haiku 5.5'], ['claude-fable-5-2', 'Fable 5.2']];
+const CLAUDE_MORE = [['claude-fable-5-1', 'Fable 5.1'], ['claude-fable-5', 'Fable 5'], ['claude-opus-5', 'Opus 5'], ['claude-opus-4-8', 'Opus 4.8'],
+  ['claude-opus-4-7', 'Opus 4.7'], ['claude-opus-4-6', 'Opus 4.6'], ['claude-sonnet-5', 'Sonnet 5'], ['claude-sonnet-4-6', 'Sonnet 4.6'], ['claude-haiku-4-5', 'Haiku 4.5']];
 
-const modelLabel = (cli, v) => CLAUDE_MODELS.find(([id]) => id === v)?.[1] || v || '默认';
+const modelLabel = (cli, v) => [...CLAUDE_MODELS, ...CLAUDE_MORE].find(([id]) => id === v)?.[1] || v || '默认';
 
 const fmtSize = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
 const kindOf = f => {

@@ -62,7 +62,7 @@
 - `render.js`：网页版和离线备份查看页共用的渲染函数（`md`、`eventsHTML`、`outputsHTML`、`inputsHTML`、`diffHTML`…）。`fileUrl` 用 `let` 声明，离线页把它换成 zip 里的相对路径；`isDevInfo()` 认出开发用的提示（新记录 `dev: true`，旧记录按内容）。
 - `export-viewer.js`：离线备份查看页（备份 zip 里的 index.html）。
 - 状态都在全局 `S` 里；`render()` 画外框，`renderView()` 画当前页。
-- 新对话不弹窗：没选中对话时，聊天区顶部是 `renderNewChat()`（设备状态 + CLI / 模型单选按钮，`S.draft` 记当前选择），发第一条消息（或先加附件）时 `ensureConv()` 才创建对话；目录取设备上第一个 `isolate` 目录，权限取 `allowedLevels()` 的最高一级。Claude 的 3 个模型写死在 `CLAUDE_MODELS`，Codex 的取 agent 配置 `clis.codex.models` 前 3 个。手机上一打开先展开历史列表。
+- 新对话不弹窗：没选中对话时，聊天区顶部是 `renderNewChat()`（设备状态 + CLI / 模型单选按钮，`S.draft` 记当前选择），发第一条消息（或先加附件）时 `ensureConv()` 才创建对话；目录取设备上第一个 `isolate` 目录，权限取 `allowedLevels()` 的最高一级。模型选择是 `modelPickerHTML()`：Claude 常用 4 个（Opus / Sonnet / Haiku 5.5、Fable 5.2）写在 `CLAUDE_MODELS` 直接点选，其他已知型号 `CLAUDE_MORE` 加上 agent 配置 `clis.claude.models` 里额外写的放进「其他模型」下拉框；Codex 取 `clis.codex.models` 前 3 个点选、其余进下拉框。下拉框最后一项「自定义…」可以填任意模型 ID（`S.draft.custom` 记住它是手填的）。对话设置里换模型用的是同一个组件。手机上一打开先展开历史列表。
 - 流式输出只重画对应的那一条回答（`renderTurn`），不动输入框。
 - `md()` 是自己写的极简 Markdown 渲染（先转义再替换，安全）；`linkMap` 把回答里的本地路径换成 `/api/files/<id>`。
 - 文件卡片、预览、diff：`outputsHTML / previewFile / diffHTML`。

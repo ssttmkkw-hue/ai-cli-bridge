@@ -40,15 +40,45 @@ function isSendKey(e) {
 // ============================================================ 设备、CLI、模型（新对话顶部直接点选）
 const CLI_CHOICES = ['claude', 'codex'];
 const DEFAULT_CHOICE = { cli: 'claude', model: 'claude-opus-5-5' };
-// Claude 固定 3 个；Codex 的模型名以 Mac 上 agent 配置的 clis.codex.models 为准（取前 3 个），没配就用 CLI 默认
+// main：直接点选的几个；more：放进「其他模型」下拉框的。
+// Claude：常用 4 个（含 Fable）+ 其他已知型号 + agent 配置 clis.claude.models 里额外写的；
+// Codex：agent 配置 clis.codex.models 的前 3 个直接点选、其余进下拉框，没配就用 CLI 默认。下拉框里都能「自定义」填任意模型 ID
 function modelChoices(cli, agent) {
-  if (cli === 'claude') return CLAUDE_MODELS;
-  const list = (agent?.clis?.[cli]?.models || []).slice(0, 3).map(v => [v, v]);
-  return list.length ? list : [['', '默认']];
+  const cfg = (agent?.clis?.[cli]?.models || []).map(String).filter(Boolean);
+  if (cli === 'claude') {
+    const known = new Set([...CLAUDE_MODELS, ...CLAUDE_MORE].map(([v]) => v));
+    return { main: CLAUDE_MODELS, more: [...CLAUDE_MORE, ...cfg.filter(v => !known.has(v)).map(v => [v, v])] };
+  }
+  const list = cfg.map(v => [v, v]);
+  return list.length ? { main: list.slice(0, 3), more: list.slice(3) } : { main: [['', '默认']], more: [] };
+}
+// 模型选择：常用的点选 + 「其他模型」下拉框（选中下拉框里的型号时，下拉框高亮并显示它的名字）
+function modelPickerHTML(cli, agent, cur) {
+  const { main, more } = modelChoices(cli, agent);
+  cur = cur ?? '';
+  const inMain = main.some(([v]) => v === cur);
+  const extra = !inMain && cur && !more.some(([v]) => v === cur) ? [[cur, cur]] : []; // 自定义填的
+  const opts = [...more, ...extra];
+  return `<div class="pills">${pillButtons('model', main, cur)}
+    <label class="pill pill-select ${inMain ? '' : 'on'}"><span class="tick">✓</span><select data-model-more aria-label="其他模型">
+      <option value="" ${inMain ? 'selected' : ''} disabled hidden>其他模型</option>
+      ${opts.map(([v, label]) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(label)}</option>`).join('')}
+      <option value="__custom">自定义…</option>
+    </select><span class="caret">▾</span></label></div>`;
+}
+function bindModelPicker(box, onPick, redraw) {
+  box.querySelectorAll('[data-model]').forEach(b => b.onclick = () => onPick(b.dataset.model, false));
+  const sel = box.querySelector('[data-model-more]'); if (!sel) return;
+  sel.onchange = () => {
+    if (sel.value !== '__custom') return onPick(sel.value, false);
+    const v = (prompt('输入模型 ID（例如 claude-opus-4-8）') || '').trim().slice(0, 100);
+    if (v) onPick(v, true); else redraw();
+  };
 }
 // 单选按钮组，选中的打勾。items: [值, 名字, 是否禁用, 小字说明]
-function pillsHTML(attr, items, cur) {
-  return `<div class="pills">${items.map(([v, label, disabled, note]) => `<button type="button" class="pill ${v === cur ? 'on' : ''}" data-${attr}="${esc(v)}" ${disabled ? 'disabled' : ''}><span class="tick">✓</span>${esc(label)}${note ? `<small>${esc(note)}</small>` : ''}</button>`).join('')}</div>`;
+function pillsHTML(attr, items, cur) { return `<div class="pills">${pillButtons(attr, items, cur)}</div>`; }
+function pillButtons(attr, items, cur) {
+  return `${items.map(([v, label, disabled, note]) => `<button type="button" class="pill ${v === cur ? 'on' : ''}" data-${attr}="${esc(v)}" ${disabled ? 'disabled' : ''}><span class="tick">✓</span>${esc(label)}${note ? `<small>${esc(note)}</small>` : ''}</button>`).join('')}`;
 }
 const isAdmin = () => S.me?.role === 'admin';
 const pickAgent = () => S.agents.find(a => a.online) || S.agents[0] || null;
@@ -370,15 +400,16 @@ S.draft = null; // { cli, model }
 function draftChoice(agent) {
   if (!S.draft) {
     const last = PREFS.rememberNewConv ? loadJSON('aib.lastConv', {}) : {};
-    S.draft = { cli: CLI_CHOICES.includes(last.cli) ? last.cli : DEFAULT_CHOICE.cli, model: last.model ?? DEFAULT_CHOICE.model };
+    S.draft = { cli: CLI_CHOICES.includes(last.cli) ? last.cli : DEFAULT_CHOICE.cli, model: last.model ?? DEFAULT_CHOICE.model, custom: !!last.custom };
   }
   const ok = k => !!agent?.clis?.[k]?.ok;
   const ready = k => ok(k) && agent.clis[k].loggedIn !== false;
   // 默认选中的 CLI 不能用（没装 / 没登录）时换成能用的；手动点选的不改，发送时会提示怎么登录
   if (agent && !ok(S.draft.cli)) { const k = CLI_CHOICES.find(ready) || CLI_CHOICES.find(ok); if (k) S.draft = { cli: k, model: null }; }
   else if (agent && !S.draft.picked && !ready(S.draft.cli)) { const k = CLI_CHOICES.find(ready); if (k) S.draft = { cli: k, model: null }; }
-  const models = modelChoices(S.draft.cli, agent);
-  if (!models.some(([v]) => v === (S.draft.model ?? ''))) S.draft.model = S.draft.cli === 'claude' ? DEFAULT_CHOICE.model : models[0][0];
+  const { main, more } = modelChoices(S.draft.cli, agent);
+  const known = [...main, ...more].some(([v]) => v === (S.draft.model ?? ''));
+  if (!known && !(S.draft.custom && S.draft.model)) { S.draft.model = S.draft.cli === 'claude' ? DEFAULT_CHOICE.model : main[0][0]; S.draft.custom = false; }
   return S.draft;
 }
 function renderNewChat() {
@@ -391,10 +422,10 @@ function renderNewChat() {
       if (!isAdmin() && list.length <= 1) return '';
       return pillsHTML('cli', list.map(k => { const c = a?.clis?.[k]; return [k, CLI_NAME[k], !c?.ok, !c ? '不可用' : !c.ok ? '未安装' : c.loggedIn === false ? '未登录' : '']; }), d.cli);
     })()}
-    ${pillsHTML('model', modelChoices(d.cli, a), d.model ?? '')}
+    ${modelPickerHTML(d.cli, a, d.model)}
   </div>`;
   el.querySelectorAll('[data-cli]').forEach(b => b.onclick = () => { S.draft = { cli: b.dataset.cli, model: null, picked: true }; renderNewChat(); });
-  el.querySelectorAll('[data-model]').forEach(b => b.onclick = () => { S.draft.model = b.dataset.model; renderNewChat(); });
+  bindModelPicker(el, (v, custom) => { S.draft.model = v; S.draft.custom = custom; renderNewChat(); }, renderNewChat);
 }
 // 目录和权限不让选：自动用这台 Mac 上「每个对话独立文件夹」的目录，权限给到允许的最高一级（实际访问由 Mac 上的文件夹限制兜住）
 async function ensureConv(title) {
@@ -406,7 +437,7 @@ async function ensureConv(title) {
   const level = ws && allowedLevels(a, ws.name).filter(l => l.ok).pop()?.k;
   if (!ws || !level) { toast('没有可用的目录', true); throw new Error('no workspace'); }
   const r = await tryApi('POST', '/api/convs', { agent: a.name, cli: d.cli, model: d.model || null, workspace: ws.name, level, title });
-  if (PREFS.rememberNewConv) localStorage.setItem('aib.lastConv', JSON.stringify({ cli: d.cli, model: d.model }));
+  if (PREFS.rememberNewConv) localStorage.setItem('aib.lastConv', JSON.stringify({ cli: d.cli, model: d.model, custom: !!d.custom }));
   S.convs.unshift({ ...r.conv, username: S.me.username }); S.conv = r.conv; S.tasks = new Map(); S.draft = null;
   renderConvList();
   return S.conv;
@@ -687,8 +718,8 @@ function convMenu() {
   }, { okText: '保存' });
   const drawModels = () => {
     const box = m.querySelector('#cModel');
-    box.innerHTML = pillsHTML('model', modelChoices(c.cli, agent), model);
-    box.querySelectorAll('[data-model]').forEach(b => b.onclick = () => { model = b.dataset.model; drawModels(); });
+    box.innerHTML = modelPickerHTML(c.cli, agent, model);
+    bindModelPicker(box, v => { model = v; drawModels(); }, drawModels);
   };
   drawModels();
   $('#cDel').onclick = async () => {
