@@ -61,6 +61,7 @@ npm run local        # 等同于 node scripts/start-local.js 5227
    - `workspaces`：**允许 AI 碰的目录**，每个目录可以限制最高权限（`read` / `edit` / `full`）；加 `"isolate": true` 后每个对话在 `<目录>/<用户名>/<对话id>/` 里运行，同一目录的多个对话可以同时跑
    - `maxConcurrent`：这台设备最多同时跑几个任务（默认 3）
    - `confine`：文件夹限制（只管普通用户），macOS 上默认开启；设成 `false` 关闭。`adminUnconfined`：默认 `true`，管理员不受限制；设成 `false` 管理员也受限。CLI 装在不常见的位置、启动报 `EPERM` 时，把它的安装目录加进 `confineExtraRead`（数组）
+   - `adminPrompt`：管理员对话里附加给 Claude 的说明（字符串，或按行写的数组），用 `--append-system-prompt` 传给它。例如写上你的 Gitee 账号和推送规则，之后在对话里说「推到 Gitee」就行（git 的登录信息用 Mac 钥匙串里存好的，令牌不写进配置）。只对管理员生效
    - `token`：中继和 agent 在同一台 Mac 上时保持原样即可，会自动读取
 5. 再运行一次 `bash mac/install-mac.sh both`，中继和 agent 都会开机自启，日志在 `logs/`。
 6. 防止睡眠掉线：`sudo pmset -c sleep 0 disablesleep 1`（插电时不睡）。合盖也要跑的话，建议外接电源并在「电池」设置里关掉自动睡眠。

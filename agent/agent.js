@@ -506,6 +506,8 @@ function runProbe(pr) {
 }
 
 // ---------------------------------------------------------------- 构造命令行
+// 管理员任务附加给 Claude 的说明（agent 配置 adminPrompt，字符串或按行写的数组），例如告诉它 Gitee 账号和推送规则
+const ADMIN_PROMPT = (Array.isArray(cfg.adminPrompt) ? cfg.adminPrompt.join('\n') : String(cfg.adminPrompt || '')).trim();
 // 权限三档 read / edit / full 映射到各家 CLI 的参数
 function buildCommand(t) {
   const c = clis[t.cli];
@@ -516,6 +518,7 @@ function buildCommand(t) {
     args.push('-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-mode', mode);
     if (t.model) args.push('--model', t.model);
     if (t.resumeSessionId) args.push('--resume', t.resumeSessionId);
+    if (t.admin && ADMIN_PROMPT) args.push('--append-system-prompt', ADMIN_PROMPT);
     // prompt 走 stdin，避免命令行转义和长度问题
   } else if (t.cli === 'codex') {
     const sandbox = { read: 'read-only', edit: 'workspace-write', full: null }[t.level];
@@ -530,6 +533,7 @@ function buildCommand(t) {
     args.push('-'); // 从 stdin 读 prompt
   } else if (t.cli === 'mock') {
     if (t.resumeSessionId) args.push('--resume', t.resumeSessionId);
+    if (t.admin && ADMIN_PROMPT) args.push('--append-system-prompt', ADMIN_PROMPT);
   } else throw new Error('未知 CLI ' + t.cli);
   return { bin: c.bin, args };
 }

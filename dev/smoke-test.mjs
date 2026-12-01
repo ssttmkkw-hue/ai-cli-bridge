@@ -204,12 +204,14 @@ if (agent.confine && agent.workspaces?.find(w => w.name === WS)?.isolate) {
     const f = await probe(C, 'full', `读取:${outside} 写入:./full.txt ${esc.map(p => '执行:' + p).join(' ')} 执行:/bin/ls`);
     ok(f.text.includes(`读取 ${outside}：失败 EPERM`) && f.text.includes('写入 ./full.txt：成功') && /文件访问限制在/.test(f.info), '普通用户：完全放开级别也只能访问自己的文件夹');
     ok(esc.every(p => f.text.includes(`执行 ${p}：失败`)) && f.text.includes('执行 /bin/ls：成功'), '普通用户：沙盒里不能用 open / osascript / launchctl 绕出去，普通命令照常');
+    ok(!f.text.includes('收到附加说明'), '普通用户：不带管理员附加说明（adminPrompt）');
   } finally {
     if (cu?.id) await A('DELETE', '/api/users/' + cu.id);
   }
   const a = await probe(A, 'full', `读取:${outside} 执行:/usr/bin/osascript 写入:./admin.txt`);
   ok(a.text.includes(`读取 ${outside}：成功`) && a.text.includes('执行 /usr/bin/osascript：成功') && a.text.includes('写入 ./admin.txt：成功')
     && !/文件访问限制在/.test(a.info) && /管理员：不限制文件访问/.test(a.info), '管理员：不套文件夹限制，能访问本机其他文件', a.text.split('\n').filter(l => /读取|执行|写入/.test(l)).join(' | '));
+  ok(a.text.includes('收到附加说明'), '管理员：任务带上 agent 配置里的附加说明（adminPrompt）', a.text.match(/收到附加说明：\d+ 字/)?.[0] || '没收到（agent 配置里没写 adminPrompt？）');
 } else console.log('- 跳过文件夹限制测试：', agent.confine ? `${WS} 没开 isolate` : '这台设备没开文件夹限制（只支持 macOS）');
 
 // 3d. 订阅额度：网页让 Mac 跑一次 `claude -p /usage`（不调用模型、不花额度），解析出 5 小时 / 本周 / 恢复时间

@@ -47,6 +47,8 @@ process.stdin.on('end', async () => {
     } catch (e) { probes.push(`${op} ${p}：失败 ${e.code || e.message}`); }
   }
   if (probes.length) extra += '\n\n' + probes.join('\n');
+  const sp = args.indexOf('--append-system-prompt');
+  if (sp >= 0) extra += `\n\n收到附加说明：${args[sp + 1].length} 字`;
   const att = input.match(/\[用户附件\][\s\S]*/);
   if (att) extra += '\n\n收到附件：\n' + att[0].split('\n').slice(1).join('\n');
   // 分段回复：工具调用之后连续多段文本，会落进 agent 的同一批上报，用来测实时推送不重复
